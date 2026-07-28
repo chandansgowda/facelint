@@ -3,6 +3,8 @@
 Run with:  python -m tests.test_geometry   (or pytest)
 """
 
+from __future__ import annotations
+
 from facelint.detector import (
     ALL_HAND_POINTS,
     FINGERTIPS,
@@ -19,7 +21,7 @@ def _hand_with_tip(x, y, idx=8):
     return pts
 
 
-def run():
+def test_geometry():
     face = BBox(0.4, 0.3, 0.2, 0.3)  # center-ish face, spans x[0.4,0.6] y[0.3,0.6]
 
     # 1. fingertip clearly inside the face -> touch
@@ -63,6 +65,11 @@ def run():
     assert not hands_touch_face(face, [], 0.2, ALL_HAND_POINTS)
 
     print("all geometry tests passed")
+
+
+# Named ``test_geometry`` so pytest collects it; ``run`` keeps the
+# ``python -m tests.test_geometry`` entry point working.
+run = test_geometry
 
 
 if __name__ == "__main__":

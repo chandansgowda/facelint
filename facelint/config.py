@@ -1,7 +1,12 @@
 """Persistent user configuration and daily stats for facelint.
 
-Settings live in ``~/Library/Application Support/facelint/config.json`` so they
-survive restarts and reinstalls.
+Settings live in the per-user config directory so they survive restarts and
+reinstalls:
+
+  * macOS   ``~/Library/Application Support/facelint/config.json``
+  * Windows ``%APPDATA%\\facelint\\config.json``
+
+The location comes from :mod:`facelint.osadapter`.
 """
 
 from __future__ import annotations
@@ -12,7 +17,9 @@ import threading
 from pathlib import Path
 from typing import Any
 
-CONFIG_DIR = Path.home() / "Library" / "Application Support" / "facelint"
+from facelint import osadapter
+
+CONFIG_DIR = osadapter.config_dir()
 CONFIG_PATH = CONFIG_DIR / "config.json"
 
 # Sensitivity presets are interpreted by the detector. ``low`` only reacts to
@@ -38,8 +45,13 @@ DEFAULTS: dict[str, Any] = {
     "pause_when_idle": True,
     "idle_timeout_seconds": 90,
     "cue": "sound",
-    "sound": "/System/Library/Sounds/Funk.aiff",
+    "sound": osadapter.DEFAULT_SOUND,
     "camera_index": 0,
+    # BlazeFace confidence needed to accept a face. The default 0.5 drops faces
+    # wearing glasses, and any partly occluded or off-angle face, which reads as
+    # "detection randomly stops working". 0.3 is much more forgiving; raise it if
+    # you get false faces from background objects.
+    "face_confidence": 0.3,
     "stats": {"date": "", "today": 0, "total": 0},
 }
 

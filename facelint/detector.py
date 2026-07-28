@@ -19,12 +19,13 @@ logic can be unit-tested in isolation.
 from __future__ import annotations
 
 import os
-import re
-import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional, Sequence
+
+from facelint import osadapter
 
 # Quiet the very chatty native logging from MediaPipe / glog / TF-Lite before
 # the libraries are imported.
@@ -32,12 +33,9 @@ os.environ.setdefault("GLOG_minloglevel", "2")
 os.environ.setdefault("GLOG_logtostderr", "0")
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 
-# OpenCV's AVFoundation backend tries to request camera authorization from
-# whatever thread first opens the device. That auth request needs the main
-# run loop, so it fails when we open the camera from our background thread.
-# Skipping it lets us open the device directly; macOS' TCC still presents the
-# system permission prompt on first access.
-os.environ.setdefault("OPENCV_AVFOUNDATION_SKIP_AUTH", "1")
+# Any platform-specific capture workarounds (see osadapter backends) must be in
+# place before cv2 is imported in the worker thread.
+osadapter.prepare_camera_env()
 
 # Hand-landmark indices (MediaPipe Hands topology).
 FINGERTIPS = (4, 8, 12, 16, 20)
@@ -306,11 +304,7 @@ class FaceTouchDetector:
             return self._idle_cached
         self._idle_checked_at = now
         try:
-            out = subprocess.run(
-                ["ioreg", "-c", "IOHIDSystem"], capture_output=True, text=True, timeout=2
-            ).stdout
-            m = re.search(r'"HIDIdleTime"\s*=\s*(\d+)', out)
-            self._idle_cached = int(m.group(1)) / 1_000_000_000.0 if m else 0.0
+            self._idle_cached = osadapter.idle_seconds()
         except Exception:
             self._idle_cached = 0.0
         return self._idle_cached
@@ -338,30 +332,31 @@ class FaceTouchDetector:
         with self._state._lock:
             self._state.touch_count += 1
             self._state._pending_alert = True
-        self._play_cue()
+        self.play_cue()
         if self._on_alert is not None:
             try:
                 self._on_alert()
             except Exception:
                 pass
 
-    def _play_cue(self) -> None:
+    def play_cue(self) -> None:
+        """Play the configured alert cue. Safe to call from any thread."""
         cue = str(self._get("cue") or "sound")
-        sound = str(self._get("sound") or "/System/Library/Sounds/Funk.aiff")
+        sound = str(self._get("sound") or osadapter.DEFAULT_SOUND)
         try:
-            if cue in ("sound", "both"):
-                if os.path.exists(sound):
-                    subprocess.Popen(["afplay", sound])
-                else:
-                    subprocess.Popen(["osascript", "-e", "beep"])
-            if cue in ("voice", "both"):
-                subprocess.Popen(["say", "Hands off your face"])
-        except Exception:
-            pass
+            osadapter.play_cue(cue, sound)
+        except Exception as exc:
+            # A swallowed cue error is indistinguishable from a missed
+            # detection, which makes this impossible to debug. Always report.
+            print(f"facelint: alert cue failed ({cue}): {exc}", file=sys.stderr, flush=True)
+
+    # Kept as an alias so older call sites keep working.
+    _play_cue = play_cue
 
     def _open_camera(self, cv2):
         cam_index = int(self._get("camera_index") or 0)
-        cap = cv2.VideoCapture(cam_index)
+        backend = osadapter.camera_backend(cv2)
+        cap = cv2.VideoCapture(cam_index, backend) if backend else cv2.VideoCapture(cam_index)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
         if not cap.isOpened():
@@ -388,10 +383,11 @@ class FaceTouchDetector:
             self._set(camera_error=f"Could not download models: {exc}")
             return
 
+        face_conf = float(self._get("face_confidence") or 0.3)
         face_opts = vision.FaceDetectorOptions(
             base_options=mp_python.BaseOptions(model_asset_path=str(models["face"])),
             running_mode=vision.RunningMode.VIDEO,
-            min_detection_confidence=0.5,
+            min_detection_confidence=face_conf,
         )
         hand_opts = vision.HandLandmarkerOptions(
             base_options=mp_python.BaseOptions(model_asset_path=str(models["hand"])),
