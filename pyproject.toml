@@ -4,16 +4,18 @@ build-backend = "hatchling.build"
 
 [project]
 name = "facelint"
-version = "0.3.0"
-description = "A macOS menu-bar app that watches your webcam and nudges you when you touch your face — to build the habit of keeping your hands off and improve skin health."
+version = "0.4.0"
+description = "A menu-bar and system-tray app for macOS and Windows that watches your webcam and nudges you when you touch your face, to build the habit of keeping your hands off and improve skin health."
 readme = "README.md"
-requires-python = ">=3.9,<3.13"
+requires-python = ">=3.9,<3.14"
 license = { text = "MIT" }
 authors = [{ name = "Chandan" }]
-keywords = ["menubar", "macos", "face-touch", "habit", "mediapipe", "webcam", "skin"]
+keywords = ["menubar", "tray", "macos", "windows", "face-touch", "habit", "mediapipe", "webcam", "skin"]
 classifiers = [
     "Environment :: MacOS X :: Cocoa",
+    "Environment :: Win32 (MS Windows)",
     "Operating System :: MacOS :: MacOS X",
+    "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
     "Topic :: Utilities",
 ]
@@ -21,7 +23,14 @@ dependencies = [
     "mediapipe>=0.10.30",
     "opencv-contrib-python>=4.9",
     "numpy>=1.24",
-    "rumps>=0.4.0",
+    # Used by preview.render_dashboard on every platform. It arrives transitively
+    # via mediapipe today, but the preview must not break if that changes.
+    "pillow>=10.0",
+    # macOS shell: rumps pulls in pyobjc (AppKit) for the menu bar and window.
+    "rumps>=0.4.0; sys_platform == 'darwin'",
+    # Windows shell: pystray for the tray icon and menu. The preview window uses
+    # tkinter, which ships with CPython on Windows.
+    "pystray>=0.19.5; sys_platform == 'win32'",
 ]
 
 [project.scripts]
@@ -32,3 +41,9 @@ Homepage = "https://github.com/chandansgowda/facelint"
 
 [tool.hatch.build.targets.wheel]
 packages = ["facelint"]
+
+[tool.hatch.build.targets.sdist]
+# The Homebrew formula records the sha256 of this very tarball, so shipping a
+# copy of the formula inside it makes the hash self-referential: updating the
+# formula changes the tarball, which changes the hash again. Keep it out.
+exclude = ["Formula"]

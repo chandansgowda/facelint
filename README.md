@@ -1,14 +1,16 @@
 # facelint
 
-A macOS menu bar app that watches your webcam and nudges you when you touch your face, helping you break the habit for healthier skin.
+A menu bar and system tray app that watches your webcam and nudges you when you touch your face, helping you break the habit for healthier skin.
 
-Everything runs locally. No video ever leaves your Mac.
+Everything runs locally. No video ever leaves your machine.
 
-![platform](https://img.shields.io/badge/platform-macOS-black)
-![python](https://img.shields.io/badge/python-3.9%20to%203.12-blue)
+![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-black)
+![python](https://img.shields.io/badge/python-3.9%20to%203.13-blue)
 ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ## Install
+
+macOS, via Homebrew:
 
 ```sh
 brew tap chandansgowda/tap
@@ -16,7 +18,14 @@ brew install facelint
 facelint
 ```
 
-On first launch, macOS asks for Camera permission. Approve it under System Settings > Privacy & Security > Camera, then relaunch.
+Windows, or any platform with Python 3.9 to 3.13:
+
+```sh
+pip install facelint
+facelint
+```
+
+On first launch the app asks for camera access. On macOS, approve it under System Settings > Privacy and Security > Camera, then relaunch. On Windows, allow camera access for desktop apps under Settings > Privacy and security > Camera.
 
 ## Features
 
@@ -26,11 +35,11 @@ On first launch, macOS asks for Camera permission. Approve it under System Setti
 - Sound and optional spoken cues, plus a desktop notification and a daily counter.
 - Live preview window with on screen detection overlays for the face box, hand skeletons, and the active touch zone.
 - Turns the camera off, including the indicator light, when you pause or step away from the keyboard.
-- Light on resources: roughly 9% of one CPU core while actively monitoring, and close to zero when idle.
+- Light on resources: the capture loop idles at a few frames per second and speeds up only when a hand is in frame.
 
 ## Usage
 
-Click the menu bar icon to open the menu.
+Click the menu bar icon on macOS, or the tray icon on Windows, to open the menu.
 
 | Section | Options |
 | --- | --- |
@@ -39,7 +48,10 @@ Click the menu bar icon to open the menu.
 | Alerts | Time between nudges, Alert cue (sound, voice, or both) |
 | Privacy and power | Turn the camera off after a chosen period of inactivity |
 
-Settings and your daily count are stored in `~/Library/Application Support/facelint/config.json`.
+Settings and your daily count are stored in:
+
+- macOS: `~/Library/Application Support/facelint/config.json`
+- Windows: `%APPDATA%\facelint\config.json`
 
 ## How it works
 
@@ -47,22 +59,26 @@ MediaPipe locates your face and hands in each frame. A touch is flagged when a h
 
 To stay light, the capture loop runs at a few frames per second while idle, speeds up only when a hand is in frame, skips the hand model when no face is present, and releases the camera when you pause or step away.
 
+The detection core, the geometry, and the preview dashboard are shared across platforms. Only the tray shell and a handful of OS calls (config location, idle timer, alert cue, preview window) differ, and those live behind `facelint/osadapter`.
+
 ## Privacy
 
-facelint never records, stores, or transmits anything. Frames are processed in memory and discarded immediately. The only network access is a one time download of the MediaPipe model files, about 8 MB, into `~/Library/Application Support/facelint/models` on first run.
+facelint never records, stores, or transmits anything. Frames are processed in memory and discarded immediately. The only network access is a one time download of the MediaPipe model files, about 8 MB, into the `models` folder next to your config file on first run.
 
 ## Development
 
 ```sh
 git clone https://github.com/chandansgowda/facelint
 cd facelint
-uv venv --python 3.12
+uv venv
 uv pip install -e .
-python -m tests.test_geometry   # pure logic tests, no camera needed
+python -m pytest tests/     # pure logic tests, no camera needed
 facelint
 ```
 
-MediaPipe publishes wheels for Python 3.9 to 3.12, so facelint targets that range.
+MediaPipe 1.0.0 publishes platform wheels for macOS arm64, Windows x64 and arm64, and Linux. Its classifiers advertise Python 3.9 to 3.12, but the wheels are built as `py3-none` and work on 3.13; facelint allows up to 3.13. If you hit a MediaPipe issue on 3.13, pin 3.12 with `uv venv --python 3.12`.
+
+The tray shell is macOS and Windows only. On Linux the detection modules and the tests import and run, but `facelint` itself exits with a message.
 
 ## License
 

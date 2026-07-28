@@ -3,17 +3,21 @@ overlays (face box, the active "touch zone", and hand skeletons) plus a clean
 status/stats dashboard.
 
 The dashboard image is composited with Pillow so we get nice typography; it is
-then handed to a small AppKit ``NSWindow`` for display on the main thread.
+then handed to the platform's window class (AppKit ``NSWindow`` on macOS, Tk on
+Windows) for display on the main thread. ``render_dashboard`` itself is pure
+Pillow and works anywhere, which is what keeps it unit-testable.
 """
 
 from __future__ import annotations
 
-import io
 from functools import lru_cache
 from typing import Optional
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+
+from facelint import osadapter
+from facelint.osadapter import PreviewWindow  # re-exported for existing imports
 
 # --- palette -----------------------------------------------------------------
 BG = (13, 16, 22)
@@ -26,8 +30,7 @@ RED = (235, 80, 68)
 GREEN = (94, 214, 128)
 AMBER = (245, 184, 84)
 
-_FONT_PATH = "/System/Library/Fonts/SFNS.ttf"
-_FONT_FALLBACK = "/System/Library/Fonts/Helvetica.ttc"
+_FONT_CANDIDATES = osadapter.FONT_PATHS
 
 PAD = 18
 CAM_W = 480
@@ -35,7 +38,7 @@ CAM_W = 480
 
 @lru_cache(maxsize=16)
 def _font(size: int) -> ImageFont.FreeTypeFont:
-    for path in (_FONT_PATH, _FONT_FALLBACK):
+    for path in _FONT_CANDIDATES:
         try:
             return ImageFont.truetype(path, size)
         except Exception:
@@ -127,67 +130,3 @@ def render_dashboard(camera_rgb: Optional[np.ndarray], info: dict) -> Image.Imag
         _text(d, (cx + 14, fy + 38), value, 26, vcolor, bold=True)
 
     return canvas
-
-
-def pil_to_nsimage(img: Image.Image):
-    from AppKit import NSImage
-    from Foundation import NSData
-
-    buf = io.BytesIO()
-    img.save(buf, "PNG")
-    data = NSData.dataWithBytes_length_(buf.getvalue(), len(buf.getvalue()))
-    return NSImage.alloc().initWithData_(data)
-
-
-class PreviewWindow:
-    """A lightweight AppKit window that displays the dashboard image."""
-
-    def __init__(self) -> None:
-        self._window = None
-        self._imageview = None
-        self._size = None
-
-    def _ensure(self, w: int, h: int) -> None:
-        from AppKit import (
-            NSWindow, NSImageView, NSMakeRect, NSBackingStoreBuffered,
-            NSWindowStyleMaskTitled, NSWindowStyleMaskClosable,
-            NSWindowStyleMaskMiniaturizable, NSImageScaleAxesIndependently,
-            NSColor,
-        )
-
-        if self._window is not None:
-            if self._size != (w, h):
-                from AppKit import NSSize
-                self._window.setContentSize_(NSSize(w, h))
-                self._imageview.setFrame_(NSMakeRect(0, 0, w, h))
-                self._size = (w, h)
-            return
-
-        style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
-        win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-            NSMakeRect(0, 0, w, h), style, NSBackingStoreBuffered, False)
-        win.setTitle_("facelint — preview")
-        win.setReleasedWhenClosed_(False)
-        win.setBackgroundColor_(NSColor.colorWithCalibratedRed_green_blue_alpha_(0.05, 0.06, 0.086, 1.0))
-        iv = NSImageView.alloc().initWithFrame_(NSMakeRect(0, 0, w, h))
-        iv.setImageScaling_(NSImageScaleAxesIndependently)
-        win.setContentView_(iv)
-        win.center()
-        self._window, self._imageview, self._size = win, iv, (w, h)
-
-    def show(self, img: Image.Image) -> None:
-        self._ensure(img.width, img.height)
-        self._imageview.setImage_(pil_to_nsimage(img))
-        self._window.makeKeyAndOrderFront_(None)
-
-    def update(self, img: Image.Image) -> None:
-        if self._window is not None and self._window.isVisible():
-            self._ensure(img.width, img.height)
-            self._imageview.setImage_(pil_to_nsimage(img))
-
-    def is_visible(self) -> bool:
-        return self._window is not None and bool(self._window.isVisible())
-
-    def hide(self) -> None:
-        if self._window is not None:
-            self._window.orderOut_(None)
